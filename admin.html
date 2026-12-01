@@ -70,6 +70,26 @@
     .tabla td[data-l]::before { content: attr(data-l); font-size: 0.78rem; color: var(--gris); font-weight: 600; }
     .num { text-align: left; }
   }
+  /* Seguimiento */
+  .seg-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .seg-card { background: var(--blanco); border: 1px solid var(--linea); border-radius: 10px; padding: 16px 18px; }
+  .seg-card h3 { margin: 0; font-size: 1.05rem; }
+  .seg-card .sub2 { color: var(--gris); font-size: .85rem; margin: 2px 0 12px; }
+  .seg-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .seg-nums div { background: var(--papel); border-radius: 8px; padding: 8px 10px; }
+  .seg-nums span { display: block; font-size: .72rem; color: var(--gris); }
+  .seg-nums strong { font-size: 1.35rem; color: var(--azul); font-variant-numeric: tabular-nums; }
+  .seg-barra { height: 8px; background: var(--azul-claro); border-radius: 4px; overflow: hidden; margin: 4px 0 2px; }
+  .seg-barra div { height: 100%; background: var(--azul); }
+  .seg-card details { margin-top: 10px; }
+  .seg-card summary { cursor: pointer; font-weight: 600; color: var(--azul); font-size: .9rem; }
+  .seg-card ul { list-style: none; padding: 0; margin: 8px 0 0; font-size: .88rem; }
+  .seg-card li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--linea); align-items: center; }
+  .seg-hist th, .seg-hist td { text-align: center; white-space: nowrap; }
+  .seg-hist td:first-child, .seg-hist th:first-child { text-align: left; }
+  .seg-hist td.ok { background: #dcfce7; color: #166534; font-weight: 700; }
+  .seg-hist td.bajo { background: #fee2e2; color: #991b1b; font-weight: 700; }
+
   /* Correos */
   .tabla td input.correo { min-width: 190px; font-size: .85rem; }
   .tabla td input.invalido { border-color: var(--naranja) !important; background: var(--naranja-claro); }
@@ -118,6 +138,7 @@
       <button role="tab" aria-selected="true" data-tab="auditorias">Auditorías del mes</button>
       <button role="tab" aria-selected="false" data-tab="equipos">Equipos</button>
       <button role="tab" aria-selected="false" data-tab="metas">Metas</button>
+      <button role="tab" aria-selected="false" data-tab="seguimiento">Seguimiento</button>
     </nav>
 
     <!-- Auditorías -->
@@ -159,7 +180,7 @@
       </div>
       <p class="muted">Los equipos en pausa no aparecen en la captura ni cuentan en los resultados. Puedes corregir nombre, departamento y líder escribiendo sobre ellos.</p>
       <table class="tabla">
-        <thead><tr><th>Equipo</th><th>Departamento</th><th>Líder</th><th>Correo Para (líder)</th><th>CC del equipo</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Equipo</th><th>Departamento</th><th>Líder</th><th>Especialista MC</th><th>Correo Para (líder)</th><th>CC del equipo</th><th>Estado</th></tr></thead>
         <tbody id="tbEquipos"></tbody>
       </table>
       <p class="muted">Para y CC: separa varios correos con punto y coma (;). Se guardan al salir del campo.</p>
@@ -177,6 +198,19 @@
         </div>
       </div>
     </div>
+    <!-- Seguimiento -->
+    <div id="tabSeguimiento" hidden>
+      <div class="barra-filtros">
+        <div class="campo"><label for="selMesSeg">Mes</label><select id="selMesSeg"></select></div>
+        <p class="muted" style="margin:0 0 6px">La calificación se acredita al especialista asignado al equipo. Se asigna en la pestaña Equipos.</p>
+      </div>
+      <div class="seg-tarjetas" id="segTarjetas"></div>
+      <h3 style="margin:28px 0 4px">Promedio mensual por especialista</h3>
+      <p class="muted" id="segSubHist"></p>
+      <div class="tbl-metas-wrap"><table class="tabla seg-hist" id="segHist"></table></div>
+      <p class="muted">Verde: el promedio alcanza la meta del mes; rojo: queda abajo. El anual es el promedio de los meses evaluados.</p>
+    </div>
+
     <!-- Metas -->
     <div id="tabMetas" hidden>
       <div class="barra-filtros">
@@ -269,6 +303,8 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click
   $("tabAuditorias").hidden = b.dataset.tab !== "auditorias";
   $("tabEquipos").hidden = b.dataset.tab !== "equipos";
   $("tabMetas").hidden = b.dataset.tab !== "metas";
+  $("tabSeguimiento").hidden = b.dataset.tab !== "seguimiento";
+  if (b.dataset.tab === "seguimiento") cargarSeguimiento();
   if (b.dataset.tab === "metas") cargarMetas();
 }));
 
@@ -464,7 +500,11 @@ $("tbAuditorias").addEventListener("click", async (e) => {
       certificado: calc.certificado,
       actualizado: serverTimestamp()
     };
-    if (cerrar) { cambios.estado = "cerrada"; cambios.fechaCierre = new Date().toISOString().slice(0, 10); }
+    if (cerrar) {
+      cambios.estado = "cerrada"; cambios.fechaCierre = new Date().toISOString().slice(0, 10);
+      // La calificación se acredita al especialista asignado al equipo al momento de cerrar
+      if (!a.especialista) cambios.especialista = equipos.find((x) => x.id === id)?.especialista || null;
+    }
     await updateDoc(doc(db, "lean_auditorias", `${a.mes}_${id}`), cambios);
     Object.assign(auditorias[id], cambios);
     avisar(cerrar ? `${a.equipo}: auditoría cerrada` : `${a.equipo}: valores guardados`);
@@ -486,6 +526,10 @@ function pintarEquipos() {
       <td data-l="Equipo"><input class="edit" data-id="${e.id}" data-campo="nombre" value="${esc(e.nombre)}" aria-label="Nombre"></td>
       <td data-l="Departamento"><input class="edit" data-id="${e.id}" data-campo="departamento" value="${esc(e.departamento)}" list="listaDeptos" aria-label="Departamento"></td>
       <td data-l="Líder"><input class="edit" data-id="${e.id}" data-campo="lider" value="${esc(e.lider || "")}" placeholder="Sin asignar" aria-label="Líder"></td>
+      <td data-l="Especialista"><select class="edit" data-id="${e.id}" data-campo="especialista" aria-label="Especialista MC">
+        <option value="">Sin asignar</option>
+        ${AUDITORES.map((x) => `<option ${x.nombre === e.especialista ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}
+      </select></td>
       <td data-l="Para"><input class="edit correo" data-id="${e.id}" data-correo="para" value="${esc(correos.equipos?.[e.id]?.para || "")}" placeholder="lider@zubex.com.mx" aria-label="Correo Para"></td>
       <td data-l="CC"><input class="edit correo" data-id="${e.id}" data-correo="cc" value="${esc(correos.equipos?.[e.id]?.cc || "")}" placeholder="Sin copias" aria-label="Correos CC"></td>
       <td data-l="Estado"><div class="toggle">
@@ -497,7 +541,7 @@ function pintarEquipos() {
 
 async function guardarEquipo(id, cambios) {
   const e = equipos.find((x) => x.id === id);
-  const nuevo = { nombre: e.nombre, departamento: e.departamento, lider: e.lider || "", estado: e.estado, ...cambios };
+  const nuevo = { nombre: e.nombre, departamento: e.departamento, lider: e.lider || "", especialista: e.especialista || "", estado: e.estado, ...cambios };
   try {
     await setDoc(doc(db, "lean_equipos", id), nuevo);
     Object.assign(e, nuevo);
@@ -525,7 +569,7 @@ $("tbEquipos").addEventListener("change", async (ev) => {
   if (!inp.dataset.campo) return;
   const v = inp.value.trim();
   const e = equipos.find((x) => x.id === inp.dataset.id);
-  if (!v && inp.dataset.campo !== "lider") { inp.value = e[inp.dataset.campo]; return; }
+  if (!v && !["lider", "especialista"].includes(inp.dataset.campo)) { inp.value = e[inp.dataset.campo]; return; }
   if (await guardarEquipo(inp.dataset.id, { [inp.dataset.campo]: v })) pintarAuditorias();
 });
 
@@ -595,6 +639,7 @@ $("btnCerrarTodas").addEventListener("click", async () => {
       const calc = calcular(a.respuestas, a.resultados);
       lote.update(doc(db, "lean_auditorias", `${a.mes}_${a.equipoId}`), {
         estado: "cerrada", fechaCierre: hoy,
+        especialista: a.especialista || equipos.find((x) => x.id === a.equipoId)?.especialista || null,
         puntos: calc.puntos, bloques: calc.bloques, calificacion: calc.calificacion, certificado: calc.certificado,
         actualizado: serverTimestamp()
       });
@@ -908,6 +953,115 @@ $("btnOutlookEsc").addEventListener("click", () => {
   location.href = `mailto:${para}?${parametros({ cc: lista($("corCc").value).join(";"), subject: asuntoCorreo() })}`;
   marcarPreparado();
 });
+
+// ---------- Seguimiento por especialista ----------
+let segDatos = null;   // { auds: [], hist: [], metas: {anio: doc} }
+
+async function cargarSeguimiento() {
+  if (!$("selMesSeg").options.length) {
+    $("selMesSeg").innerHTML = $("selMes").innerHTML;
+    $("selMesSeg").value = $("selMes").value;
+    $("selMesSeg").addEventListener("change", pintarSeguimiento);
+  }
+  $("segTarjetas").innerHTML = '<p class="muted">Cargando…</p>';
+  const [snapA, snapH, snapM] = await Promise.all([
+    getDocs(collection(db, "lean_auditorias")),
+    getDocs(collection(db, "lean_historial")),
+    getDocs(collection(db, "lean_metas"))
+  ]);
+  const metas = {};
+  snapM.docs.forEach((d) => { metas[d.id] = d.data(); });
+  segDatos = { auds: snapA.docs.map((d) => d.data()).filter((a) => !a.movidoA), hist: snapH.docs.map((d) => d.data()), metas };
+  pintarSeguimiento();
+}
+
+function metaSeg(depto, mes) {
+  const [anio, mm] = mes.split("-"); const i = Number(mm) - 1; const m = segDatos.metas[anio];
+  if (!m) return null;
+  const exc = m.excepciones?.[depto]?.[i];
+  return exc !== null && exc !== undefined ? exc : (m.planta?.[i] ?? null);
+}
+
+// Calificaciones acreditadas en un mes: [{ equipoId, cal, especialista, cert, depto }]
+// Auditoría cerrada: especialista guardado al cerrar (o el asignado hoy si no lo tiene). Historial del Excel: el asignado hoy.
+function acreditadas(mes) {
+  const r = {};
+  segDatos.hist.filter((h) => h.mes === mes).forEach((h) => {
+    const e = equipos.find((x) => x.id === h.equipoId);
+    if (e) r[h.equipoId] = { equipoId: h.equipoId, cal: entero(h.calificacion) / 100, especialista: e.especialista || "", cert: null, depto: e.departamento };
+  });
+  segDatos.auds.filter((a) => a.mes === mes && a.estado === "cerrada").forEach((a) => {
+    const e = equipos.find((x) => x.id === a.equipoId);
+    r[a.equipoId] = { equipoId: a.equipoId, cal: entero(a.calificacion) / 100, especialista: a.especialista || e?.especialista || "", cert: a.certificado, depto: a.departamento || e?.departamento };
+  });
+  return Object.values(r);
+}
+
+const promedioSeg = (arr) => arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : null;
+const fmtProm = (v, n) => v === null ? "—" : pct(v, n === 1 ? 0 : 1);
+
+function pintarSeguimiento() {
+  const mes = $("selMesSeg").value;
+  const nombres = [...AUDITORES.map((x) => x.nombre), ""];
+  const acred = acreditadas(mes);
+  const etiqueta = { borrador: "En captura", pendiente: "Pendiente", cerrada: "Cerrada" };
+
+  $("segTarjetas").innerHTML = nombres.map((nom) => {
+    const eqs = equipos.filter((e) => e.estado === "activo" && (e.especialista || "") === nom)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    if (!nom && !eqs.length) return "";
+    const estados = eqs.map((e) => {
+      const a = segDatos.auds.find((x) => x.mes === mes && x.equipoId === e.id);
+      return { e, estado: a?.estado || "sin", cal: a?.estado === "cerrada" ? a.calificacion : null };
+    });
+    const cuenta = (k) => estados.filter((x) => x.estado === k).length;
+    const mios = acred.filter((x) => x.especialista === nom);
+    const prom = promedioSeg(mios.map((x) => x.cal));
+    const metaMes = promedioSeg(mios.map((x) => metaSeg(x.depto, mes)).filter((v) => v !== null));
+    const enMeta = mios.filter((x) => { const m = metaSeg(x.depto, mes); return m !== null && entero(x.cal) >= entero(m); }).length;
+    const cert = mios.filter((x) => x.cert).length;
+    const total = eqs.length || 1;
+    return `<div class="seg-card">
+      <h3>${nom ? esc(nom) : "Sin especialista asignado"}</h3>
+      <div class="sub2">${eqs.length} equipo${eqs.length === 1 ? "" : "s"} asignado${eqs.length === 1 ? "" : "s"}</div>
+      <div class="seg-nums">
+        <div><span>Promedio del mes</span><strong style="color:${prom === null || metaMes === null ? "var(--azul)" : entero(prom) >= entero(metaMes) ? "var(--verde)" : "var(--naranja)"}">${fmtProm(prom, mios.length)}</strong></div>
+        <div><span>Alcanzan meta</span><strong>${mios.length ? `${enMeta}/${mios.length}` : "—"}</strong></div>
+        <div><span>Certificados</span><strong>${mios.length ? cert : "—"}</strong></div>
+      </div>
+      <div style="font-size:.88rem"><b>${cuenta("cerrada")} de ${eqs.length}</b> cerradas · ${cuenta("pendiente")} pendientes · ${cuenta("borrador")} en captura · ${cuenta("sin")} sin auditar</div>
+      <div class="seg-barra"><div style="width:${cuenta("cerrada") / total * 100}%"></div></div>
+      <details><summary>Ver equipos</summary><ul>
+        ${estados.map((x) => `<li><span>${esc(x.e.nombre)} <span class="muted">· ${esc(x.e.departamento)}</span></span>
+          <span>${x.cal !== null ? `<b>${pct(x.cal)}</b> ` : ""}<span class="estado-chip ${x.estado}">${x.estado === "sin" ? "Sin auditar" : etiqueta[x.estado]}</span></span></li>`).join("") || '<li class="muted">Sin equipos</li>'}
+      </ul></details>
+    </div>`;
+  }).join("");
+
+  // Historial del año
+  const anio = mes.slice(0, 4);
+  const meses = Array.from({ length: 12 }, (_, i) => `${anio}-${String(i + 1).padStart(2, "0")}`);
+  const MC = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+  $("segSubHist").textContent = `${anio} · Promedio de las calificaciones de los equipos asignados a cada especialista (incluye el historial del Excel).`;
+  const filas = AUDITORES.map((x) => x.nombre).map((nom) => {
+    const celdas = meses.map((m) => {
+      const mios = acreditadas(m).filter((x) => x.especialista === nom);
+      const prom = promedioSeg(mios.map((x) => x.cal));
+      const meta = promedioSeg(mios.map((x) => metaSeg(x.depto, m)).filter((v) => v !== null));
+      return { prom, meta, n: mios.length };
+    });
+    const validos = celdas.filter((c) => c.prom !== null);
+    const anual = promedioSeg(validos.map((c) => c.prom));
+    const metaAnual = promedioSeg(validos.map((c) => c.meta).filter((v) => v !== null));
+    const td = (prom, meta, n) => {
+      if (prom === null) return '<td class="muted">—</td>';
+      const cl = meta === null ? "" : entero(prom) >= entero(meta) ? "ok" : "bajo";
+      return `<td class="${cl}" ${meta !== null ? `title="Meta: ${pct(meta, 1)}"` : ""}>${fmtProm(prom, n)}</td>`;
+    };
+    return `<tr><td><b>${esc(nom)}</b></td>${celdas.map((c) => td(c.prom, c.meta, c.n)).join("")}${td(anual, metaAnual, 2)}</tr>`;
+  }).join("");
+  $("segHist").innerHTML = `<thead><tr><th>Especialista</th>${MC.map((m) => `<th>${m}</th>`).join("")}<th>Anual</th></tr></thead><tbody>${filas}</tbody>`;
+}
 
 // ---------- Metas ----------
 const MESES_C = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
