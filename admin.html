@@ -621,7 +621,7 @@ function mesAnteriorDe(mes) {
 function puedeMover(a) {
   const h = new Date();
   const mesHoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}`;
-  return a.mes === mesHoy && a.estado !== "cerrada" && h.getDate() <= DIAS_GRACIA;
+  return a.mes === mesHoy && h.getDate() <= DIAS_GRACIA;
 }
 async function moverAuditoria(equipoId) {
   const a = auditorias[equipoId];
@@ -636,9 +636,13 @@ async function moverAuditoria(equipoId) {
     }
     if (!confirm(`¿Mover la auditoría de ${a.equipo} de ${nombreMes(a.mes)} a ${nombreMes(destino)}?\n\nQuedará con fecha ${fecha.split("-").reverse().join("/")} y conserva todas sus respuestas y comentarios.`)) return;
     const { creado, actualizado, ...datos } = a;
-    await setDoc(doc(db, "lean_auditorias", `${destino}_${equipoId}`), {
-      ...datos, mes: destino, fecha, movidoDe: a.mes, creado: serverTimestamp(), actualizado: serverTimestamp()
+    const ref = doc(db, "lean_auditorias", `${destino}_${equipoId}`);
+    // Las reglas solo permiten crear auditorías abiertas: si estaba cerrada, se crea como pendiente y luego se cierra
+    await setDoc(ref, {
+      ...datos, estado: a.estado === "cerrada" ? "pendiente" : a.estado,
+      mes: destino, fecha, movidoDe: a.mes, creado: serverTimestamp(), actualizado: serverTimestamp()
     });
+    if (a.estado === "cerrada") await updateDoc(ref, { estado: "cerrada", actualizado: serverTimestamp() });
     // La original se marca como movida para que ya no aparezca en ningún lado
     await updateDoc(doc(db, "lean_auditorias", `${a.mes}_${equipoId}`), { movidoA: destino, actualizado: serverTimestamp() });
     avisar(`${a.equipo}: movida a ${nombreMes(destino)}`);
