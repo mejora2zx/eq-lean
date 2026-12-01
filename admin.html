@@ -329,7 +329,8 @@ async function cargarAuditorias() {
   $("tbAuditorias").innerHTML = '<tr><td colspan="8" class="muted">Cargando…</td></tr>';
   const snap = await getDocs(query(collection(db, "lean_auditorias"), where("mes", "==", mes)));
   auditorias = {};
-  snap.docs.forEach((d) => { auditorias[d.data().equipoId] = d.data(); });
+  // Las auditorías que se movieron a otro mes ya no cuentan en este
+  snap.docs.forEach((d) => { if (!d.data().movidoA) auditorias[d.data().equipoId] = d.data(); });
   pintarAuditorias();
 }
 
@@ -368,6 +369,8 @@ function pintarAuditorias() {
     if (estado === "borrador") acciones = '<span class="muted">El auditor no ha terminado</span>';
     if (editable) acciones = `<button class="btn sec" data-guardar="${e.id}">Guardar</button><button class="btn" data-cerrar="${e.id}">Cerrar</button>`;
     if (estado !== "borrador") acciones += `<button class="btn sec" data-editar="${a.mes}_${e.id}" title="Editar respuestas y comentarios">Editar</button>`;
+    if (puedeMover(a)) acciones += `<button class="btn sec" data-mover="${e.id}" title="Para evaluaciones del mes pasado capturadas con retraso">Mover a ${nombreMes(mesAnteriorDe(a.mes))}</button>`;
+    if (a.movidoDe) acciones += `<div class="muted" style="width:100%;text-align:right">Movida desde ${nombreMes(a.movidoDe)}</div>`;
     if (estado === "cerrada") acciones += `<button class="btn" data-correo-aud="${e.id}" title="Preparar correo de resultados">Correo</button>${a.correoPreparado ? `<div class="correo-ok" style="width:100%;text-align:right">✉ Preparado ${esc(a.correoPreparado.split("-").reverse().join("/"))}</div>` : ""}`;
 
     return `<tr id="fila-${e.id}">${cab}${celdas}
@@ -431,6 +434,7 @@ $("tbAuditorias").addEventListener("input", (e) => { if (e.target.dataset.eq) vi
 
 $("tbAuditorias").addEventListener("click", async (e) => {
   if (e.target.dataset.correoAud) { abrirCorreo(e.target.dataset.correoAud); return; }
+  if (e.target.dataset.mover) { moverAuditoria(e.target.dataset.mover); return; }
   if (e.target.dataset.editar) {
     sessionStorage.setItem("lean_admin_mes", $("selMes").value);
     location.href = `index.html?editar=${encodeURIComponent(e.target.dataset.editar)}`;
@@ -605,6 +609,45 @@ $("btnCerrarTodas").addEventListener("click", async () => {
     $("btnCerrarTodas").disabled = false;
   }
 });
+
+// ---------- Mover una auditoría al mes anterior ----------
+// Para evaluaciones del mes pasado que se capturaron en los primeros días del mes siguiente.
+const DIAS_GRACIA = 7;
+function mesAnteriorDe(mes) {
+  const [y, m] = mes.split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function puedeMover(a) {
+  const h = new Date();
+  const mesHoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}`;
+  return a.mes === mesHoy && a.estado !== "cerrada" && h.getDate() <= DIAS_GRACIA;
+}
+async function moverAuditoria(equipoId) {
+  const a = auditorias[equipoId];
+  const destino = mesAnteriorDe(a.mes);
+  const [y, m] = destino.split("-").map(Number);
+  const fecha = `${destino}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  try {
+    const ya = await getDoc(doc(db, "lean_auditorias", `${destino}_${equipoId}`));
+    if (ya.exists() && !ya.data().movidoA) {
+      alert(`${a.equipo} ya tiene una auditoría de ${nombreMes(destino)}. No se puede mover.`);
+      return;
+    }
+    if (!confirm(`¿Mover la auditoría de ${a.equipo} de ${nombreMes(a.mes)} a ${nombreMes(destino)}?\n\nQuedará con fecha ${fecha.split("-").reverse().join("/")} y conserva todas sus respuestas y comentarios.`)) return;
+    const { creado, actualizado, ...datos } = a;
+    await setDoc(doc(db, "lean_auditorias", `${destino}_${equipoId}`), {
+      ...datos, mes: destino, fecha, movidoDe: a.mes, creado: serverTimestamp(), actualizado: serverTimestamp()
+    });
+    // La original se marca como movida para que ya no aparezca en ningún lado
+    await updateDoc(doc(db, "lean_auditorias", `${a.mes}_${equipoId}`), { movidoA: destino, actualizado: serverTimestamp() });
+    avisar(`${a.equipo}: movida a ${nombreMes(destino)}`);
+    await cargarAuditorias();
+  } catch (err) {
+    console.error(err);
+    alert("No se pudo mover la auditoría. Revisa tu conexión.");
+  }
+}
 
 // ---------- Catálogo de correos (lean_config/correo) ----------
 let correos = { general: "", departamentos: {}, equipos: {} };
