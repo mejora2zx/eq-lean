@@ -337,7 +337,7 @@ async function cargar() {
     getDocs(collection(db, "lean_auditorias"))
   ]);
   snapE.docs.forEach((d) => { equipos[d.id] = { id: d.id, ...d.data() }; });
-  todasConPausa = snapA.docs.map((d) => d.data()).filter((a) => equipos[a.equipoId]);
+  todasConPausa = snapA.docs.map((d) => d.data()).filter((a) => equipos[a.equipoId] && !a.movidoA);
   todas = todasConPausa.filter((a) => equipos[a.equipoId].estado === "activo");
   try {
     const snapH = await getDocs(collection(db, "lean_historial"));
