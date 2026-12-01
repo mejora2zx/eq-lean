@@ -70,6 +70,19 @@
     .tabla td[data-l]::before { content: attr(data-l); font-size: 0.78rem; color: var(--gris); font-weight: 600; }
     .num { text-align: left; }
   }
+  /* Tabla de equipos */
+  #tbEquipos td { vertical-align: top; }
+  #tbEquipos .eq-nombre { font-weight: 700; font-size: 1rem; }
+  .eq-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+  .eq-sub label, .eq-correo { display: flex; flex-direction: column; font-size: .72rem; color: var(--gris); font-weight: 600; gap: 2px; }
+  .eq-correo + .eq-correo { margin-top: 6px; }
+  #tbEquipos input.edit, #tbEquipos textarea.edit, #tbEquipos select.edit { width: 100%; min-width: 0; font-size: .88rem; color: var(--tinta); font-weight: 400; }
+  #tbEquipos .eq-nombre { font-weight: 700; }
+  #tbEquipos textarea.edit { padding: 6px 8px; border: 1.5px solid var(--linea); border-radius: 6px; resize: vertical; font-family: inherit; line-height: 1.35; }
+  #tbEquipos select.edit { padding: 8px; border: 1.5px solid var(--linea); border-radius: 6px; background: var(--blanco); }
+  #tbEquipos input.edit { border-color: var(--linea); }
+  #tbEquipos .toggle button { white-space: nowrap; }
+
   /* Seguimiento */
   .seg-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .seg-card { background: var(--blanco); border: 1px solid var(--linea); border-radius: 10px; padding: 16px 18px; }
@@ -180,7 +193,7 @@
       </div>
       <p class="muted">Los equipos en pausa no aparecen en la captura ni cuentan en los resultados. Puedes corregir nombre, departamento y líder escribiendo sobre ellos.</p>
       <table class="tabla">
-        <thead><tr><th>Equipo</th><th>Departamento</th><th>Líder</th><th>Especialista MC</th><th>Correo Para (líder)</th><th>CC del equipo</th><th>Estado</th></tr></thead>
+        <thead><tr><th style="width:34%">Equipo · departamento · líder</th><th style="width:20%">Especialista MC</th><th>Correos para resultados</th><th style="width:1%">Estado</th></tr></thead>
         <tbody id="tbEquipos"></tbody>
       </table>
       <p class="muted">Para y CC: separa varios correos con punto y coma (;). Se guardan al salir del campo.</p>
@@ -523,15 +536,21 @@ function pintarEquipos() {
   $("listaDeptos").innerHTML = [...new Set(equipos.map((e) => e.departamento))].map((d) => `<option value="${esc(d)}">`).join("");
   $("tbEquipos").innerHTML = equipos.map((e) => `
     <tr>
-      <td data-l="Equipo"><input class="edit" data-id="${e.id}" data-campo="nombre" value="${esc(e.nombre)}" aria-label="Nombre"></td>
-      <td data-l="Departamento"><input class="edit" data-id="${e.id}" data-campo="departamento" value="${esc(e.departamento)}" list="listaDeptos" aria-label="Departamento"></td>
-      <td data-l="Líder"><input class="edit" data-id="${e.id}" data-campo="lider" value="${esc(e.lider || "")}" placeholder="Sin asignar" aria-label="Líder"></td>
-      <td data-l="Especialista"><select class="edit" data-id="${e.id}" data-campo="especialista" aria-label="Especialista MC">
+      <td data-l="Equipo">
+        <input class="edit eq-nombre" data-id="${e.id}" data-campo="nombre" value="${esc(e.nombre)}" aria-label="Nombre del equipo">
+        <div class="eq-sub">
+          <label>Depto.<input class="edit" data-id="${e.id}" data-campo="departamento" value="${esc(e.departamento)}" list="listaDeptos" aria-label="Departamento"></label>
+          <label>Líder<input class="edit" data-id="${e.id}" data-campo="lider" value="${esc(e.lider || "")}" placeholder="Sin asignar" aria-label="Líder"></label>
+        </div>
+      </td>
+      <td data-l="Especialista"><select class="edit eq-sel" data-id="${e.id}" data-campo="especialista" aria-label="Especialista MC">
         <option value="">Sin asignar</option>
         ${AUDITORES.map((x) => `<option ${x.nombre === e.especialista ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}
       </select></td>
-      <td data-l="Para"><input class="edit correo" data-id="${e.id}" data-correo="para" value="${esc(correos.equipos?.[e.id]?.para || "")}" placeholder="lider@zubex.com.mx" aria-label="Correo Para"></td>
-      <td data-l="CC"><input class="edit correo" data-id="${e.id}" data-correo="cc" value="${esc(correos.equipos?.[e.id]?.cc || "")}" placeholder="Sin copias" aria-label="Correos CC"></td>
+      <td data-l="Correos">
+        <label class="eq-correo">Para<input class="edit correo" data-id="${e.id}" data-correo="para" value="${esc(correos.equipos?.[e.id]?.para || "")}" placeholder="lider@zubex.com.mx" aria-label="Correo Para"></label>
+        <label class="eq-correo">CC<textarea class="edit correo" rows="2" data-id="${e.id}" data-correo="cc" placeholder="Sin copias" aria-label="Correos CC">${esc(correos.equipos?.[e.id]?.cc || "")}</textarea></label>
+      </td>
       <td data-l="Estado"><div class="toggle">
         <button class="act" data-id="${e.id}" data-estado="activo" aria-pressed="${e.estado === "activo"}">Activo</button>
         <button class="pau" data-id="${e.id}" data-estado="pausa" aria-pressed="${e.estado === "pausa"}">En pausa</button>
