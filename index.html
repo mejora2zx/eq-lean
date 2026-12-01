@@ -254,6 +254,7 @@ $("btnComenzar").addEventListener("click", () => {
       equipoId: equipo.id,
       equipo: equipo.nombre,
       departamento: equipo.departamento,
+      especialista: equipo.especialista || null,
       auditor,
       fecha: fechaDe(mesEval),
       version: VERSION_CATALOGO,
