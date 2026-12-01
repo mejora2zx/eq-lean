@@ -57,6 +57,12 @@
     <h2>Nueva auditoría</h2>
     <p class="sub">La fecha se toma del día de hoy. Cada equipo tiene una auditoría por mes.</p>
 
+    <div class="campo" id="campoMesEval" hidden>
+      <label for="selMesEval">Mes de la evaluación</label>
+      <select id="selMesEval"></select>
+    </div>
+    <p class="aviso" id="avisoMesAnt" hidden></p>
+
     <div class="campo">
       <label for="inpAuditor">Auditor</label>
       <select id="inpAuditor">
@@ -123,12 +129,33 @@ const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto"
 const hoy = new Date();
 const MES_ACTUAL = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
 const FECHA_HOY = `${MES_ACTUAL}-${String(hoy.getDate()).padStart(2, "0")}`;
+// Evaluaciones atrasadas: durante los primeros días del mes se puede registrar en el mes anterior
+const DIAS_GRACIA = 7;
+const dAnt = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+const MES_ANTERIOR = `${dAnt.getFullYear()}-${String(dAnt.getMonth() + 1).padStart(2, "0")}`;
+const ultimoDia = (mes) => { const [a, m] = mes.split("-").map(Number); return `${mes}-${String(new Date(a, m, 0).getDate()).padStart(2, "0")}`; };
+const fechaDe = (mes) => mes === MES_ACTUAL ? FECHA_HOY : ultimoDia(mes);
+let mesEval = MES_ACTUAL;
 const nombreMes = (m) => { const [a, mm] = m.split("-"); return `${MESES[Number(mm) - 1]} ${a}`; };
 const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const TOTAL_YN = PUNTOS.reduce((s, p) => s + (p.criterios ? p.criterios.length : 0), 0);
 
 $("txtMes").textContent = nombreMes(MES_ACTUAL).replace(/^./, (c) => c.toUpperCase());
+
+if (hoy.getDate() <= DIAS_GRACIA) {
+  $("campoMesEval").hidden = false;
+  $("selMesEval").innerHTML = `<option value="${MES_ACTUAL}">${nombreMes(MES_ACTUAL)} (mes actual)</option>
+    <option value="${MES_ANTERIOR}">${nombreMes(MES_ANTERIOR)} (evaluación atrasada)</option>`;
+  $("selMesEval").addEventListener("change", () => {
+    mesEval = $("selMesEval").value;
+    const atrasada = mesEval !== MES_ACTUAL;
+    $("avisoMesAnt").hidden = !atrasada;
+    $("avisoMesAnt").textContent = atrasada ? `La auditoría se guardará en ${nombreMes(mesEval)} con fecha ${ultimoDia(mesEval).split("-").reverse().join("/")}. Úsalo solo para evaluaciones de ese mes que se capturan con retraso.` : "";
+    $("txtMes").textContent = nombreMes(mesEval).replace(/^./, (c) => c.toUpperCase());
+    if ($("selEquipo").value) $("selEquipo").dispatchEvent(new Event("change"));
+  });
+}
 
 // ---------- Estado ----------
 let equipos = [];
@@ -192,14 +219,14 @@ $("selEquipo").addEventListener("change", async () => {
   $("infoEquipo").innerHTML = '<p class="aviso">Buscando auditorías del equipo…</p>';
   const snap = await getDocs(query(collection(db, "lean_auditorias"), where("equipoId", "==", equipo.id)));
   const lista = snap.docs.map((d) => d.data());
-  existente = lista.find((a) => a.mes === MES_ACTUAL) || null;
-  anterior = lista.filter((a) => a.mes < MES_ACTUAL).sort((a, b) => b.mes.localeCompare(a.mes))[0] || null;
+  existente = lista.find((a) => a.mes === mesEval && !a.movidoA) || null;
+  anterior = lista.filter((a) => a.mes < mesEval && !a.movidoA).sort((a, b) => b.mes.localeCompare(a.mes))[0] || null;
 
   let html = "";
   if (existente?.estado === "cerrada") {
-    html = `<p class="aviso">La auditoría de ${nombreMes(MES_ACTUAL)} de este equipo ya está cerrada. Puedes consultarla, pero no modificarla.</p>`;
+    html = `<p class="aviso">La auditoría de ${nombreMes(mesEval)} de este equipo ya está cerrada. Puedes consultarla, pero no modificarla.</p>`;
   } else if (existente) {
-    html = `<p class="aviso">Este equipo ya tiene una auditoría de ${nombreMes(MES_ACTUAL)} (${existente.estado === "pendiente" ? "terminada, pendiente de resultados" : "en captura"}), guardada por ${esc(existente.auditor)}. Al comenzar la continúas.</p>`;
+    html = `<p class="aviso">Este equipo ya tiene una auditoría de ${nombreMes(mesEval)} (${existente.estado === "pendiente" ? "terminada, pendiente de resultados" : "en captura"}), guardada por ${esc(existente.auditor)}. Al comenzar la continúas.</p>`;
   } else if (anterior) {
     html = `<label class="check"><input type="checkbox" id="chkPrecargar">
       <span>Precargar respuestas, comentarios, ahorros y examen de ${nombreMes(anterior.mes)}. Revisa cada criterio antes de terminar.</span></label>`;
@@ -223,12 +250,12 @@ $("btnComenzar").addEventListener("click", () => {
   } else {
     const precargar = $("chkPrecargar")?.checked && anterior;
     auditoria = {
-      mes: MES_ACTUAL,
+      mes: mesEval,
       equipoId: equipo.id,
       equipo: equipo.nombre,
       departamento: equipo.departamento,
       auditor,
-      fecha: FECHA_HOY,
+      fecha: fechaDe(mesEval),
       version: VERSION_CATALOGO,
       estado: "borrador",
       respuestas: precargar ? structuredClone(anterior.respuestas || {}) : {},
@@ -422,7 +449,7 @@ async function guardar() {
   const { creado, actualizado, ...base } = auditoria;
   const datos = {
     ...base,
-    fecha: modoEdicion ? auditoria.fecha : FECHA_HOY,
+    fecha: modoEdicion ? auditoria.fecha : fechaDe(auditoria.mes),
     puntos: calc.puntos,
     bloques: calc.bloques,
     calificacion: calc.calificacion,
@@ -432,7 +459,8 @@ async function guardar() {
   if (!existente) datos.creado = serverTimestamp();
   $("txtGuardado").textContent = "Guardando…";
   try {
-    await setDoc(doc(db, "lean_auditorias", id), datos, { merge: true });
+    // El primer guardado reemplaza por completo (por si ahí quedó una auditoría que se movió a otro mes)
+    await setDoc(doc(db, "lean_auditorias", id), datos, existente ? { merge: true } : {});
     existente = existente || { ...auditoria };
     const h = new Date();
     $("txtGuardado").textContent = `Guardado ${String(h.getHours()).padStart(2, "0")}:${String(h.getMinutes()).padStart(2, "0")}`;
